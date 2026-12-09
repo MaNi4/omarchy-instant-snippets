@@ -59,10 +59,13 @@ Item {
   // Entries of the file that are not usable snippets. While there are any
   // the file is not written, which would lose them.
   property int dropped: 0
+  // Names in the file that are not the plugin's: saving would drop them, so
+  // the file is not written either.
+  property int unknown: 0
   property string saveError: ""
 
-  function applyConfig(text) {
-    var config = Model.parseConfig(text)
+  // `config` as Model.parseConfig() gives it.
+  function applyConfig(config) {
     service.expanding = config.enabled
     service.shiftEnter = config.shiftEnter
     service.undoing = config.undo
@@ -73,6 +76,7 @@ Item {
     service.skipped = config.skipped
     service.snippets = config.snippets
     service.dropped = config.dropped
+    service.unknown = config.unknown
     service.configError = config.error
     service.settling = false
     service.schedule()
@@ -117,9 +121,12 @@ Item {
       // The file is on its way elsewhere: what is read next is what counts.
       if (moveProc.running) return
       // A file made or edited by hand may be open to others: it is closed
-      // to them every time it is read.
-      Quickshell.execDetached(Model.tightening(service.configPath))
-      service.applyConfig(text())
+      // to them every time it is read. Only a snippets file, though: a file
+      // that is not one is someone else's, picked as the data location by
+      // mistake, and is left as it is (nor is it saved over: see save()).
+      var config = Model.parseConfig(text())
+      if (config.error === "") Quickshell.execDetached(Model.tightening(service.configPath))
+      service.applyConfig(config)
     }
     // No file yet, in the usual place, is no snippets yet. A file that is
     // there and cannot be read is not, and nor is one missing from a place
@@ -130,7 +137,7 @@ Item {
       var why = error === FileViewError.FileNotFound ? Model.absent(service.location) : "unreadable"
       // Looked for again, and still not there.
       if (why === "missing" && service.configError === why) { service.settling = false; return }
-      service.applyConfig("")
+      service.applyConfig(Model.parseConfig(""))
       service.configError = why
     }
     onFileChanged: reload()
@@ -151,7 +158,7 @@ Item {
   property string unsaved: ""
 
   function save() {
-    if (service.configError !== "" || service.dropped > 0) return
+    if (service.configError !== "" || service.dropped > 0 || service.unknown > 0) return
     // What is here is about to give way to the file at the new place, and
     // must not be written over it.
     if (service.relocation || service.settling) return
@@ -222,7 +229,7 @@ Item {
     if (!service.located || service.relocation || service.settling) return "Still busy with the last change."
     service.moveError = ""
     if (path === service.configPath) return ""
-    service.relocation = { from: service.configPath, path: path, typed: text }
+    service.relocation = { from: Model.movingFrom(service.configPath, service.configError), path: path, typed: text }
     service.pumpSave()
     return ""
   }

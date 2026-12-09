@@ -9,7 +9,7 @@ const root = path.join(__dirname, "..")
 const source = fs.readFileSync(path.join(root, "Model.js"), "utf8").replace(/^\.pragma library\s*$/m, "")
 const Keys = new Function(source + `\nreturn { activeLayout, characters, codePoint, asking, parseAnswers, parseAnswer, keyOf,
   keysOf, questions, slot, problem, parseConfig, formatConfig, preview, filter, plan, stop, resume, parseEvent,
-  typing, backspaces, loader, switchedKeyboard, writing, tightening, dataFile, noted, absent, moving, DATA_FILE, clean, clusters, undoable, reject, MAX_SNIPPETS, ASCII, LATIN, chunks, steps, expanding, undoing, render, backing, format, nextFormat, DATE_FORMATS, TIME_FORMATS, classKey, skipping, appName, bytes, pasted, pasting, PASTE_BYTES, contrast, legible, dimmed, mix, keypadKeys, lockedKeysOf, otherCase, capsLock, realKeyboard, fingerprint, NAMED, SHIFT, LEVEL3, SHORTCUT,
+  typing, backspaces, loader, switchedKeyboard, writing, tightening, dataFile, noted, absent, moving, movingFrom, DATA_FILE, clean, clusters, undoable, reject, MAX_SNIPPETS, ASCII, LATIN, chunks, steps, expanding, undoing, render, backing, format, nextFormat, DATE_FORMATS, TIME_FORMATS, classKey, skipping, appName, bytes, pasted, pasting, PASTE_BYTES, contrast, legible, dimmed, mix, keypadKeys, lockedKeysOf, otherCase, capsLock, realKeyboard, fingerprint, NAMED, SHIFT, LEVEL3, SHORTCUT,
   typingLayout, typingQuestions, keyFor, keyed, keyedExpanding, keyedUndoing, keyedSteps, keysText, loadingKeys, typingKeys, KEYS_AT_ONCE, SETTLING, quote, MAX_FORMAT }`)()
 
 // What `xkbcli how-to-type --disable-compose` prints.
@@ -188,7 +188,7 @@ const tests = {
   },
   "the config file is read defensively"() {
     const empty = { enabled: true, shiftEnter: true, undo: true, wordStart: true, coloredIcon: true,
-      dateFormat: "yyyy-MM-dd", timeFormat: "HH:mm", skipped: [], snippets: [], dropped: 0, error: "" }
+      dateFormat: "yyyy-MM-dd", timeFormat: "HH:mm", skipped: [], snippets: [], dropped: 0, unknown: 0, error: "" }
     assert.deepStrictEqual(Keys.parseConfig(""), empty)
     assert.notStrictEqual(Keys.parseConfig("{").error, "")
     const config = Keys.parseConfig(JSON.stringify({ enabled: false, snippets: [
@@ -201,13 +201,45 @@ const tests = {
     assert.strictEqual(config.dropped, 3)
     const full = { enabled: false, shiftEnter: false, undo: false, wordStart: false, coloredIcon: false,
       dateFormat: "d.M.yyyy", timeFormat: "h:mm AP", dropped: 0, skipped: ["org.keepassxc.KeePassXC", "foot"],
-      snippets: [email], error: "" }
+      snippets: [email], unknown: 0, error: "" }
     assert.deepStrictEqual(Keys.parseConfig(Keys.formatConfig(full)), full)
     const odd = Keys.parseConfig(JSON.stringify({ lineBreaksWithShiftEnter: "yes", coloredIcon: "no",
-      excludedApps: ["a", "a", 5, "", "b\nc", "ok"] }))
+      excludedApps: ["a", "a", 5, "", "b\nc", "ok"], snippets: [] }))
     assert.strictEqual(odd.shiftEnter, true)
     assert.strictEqual(odd.coloredIcon, true)
     assert.deepStrictEqual(odd.skipped, ["a", "ok"])
+  },
+  "a JSON file that is not a snippets file is not taken for an empty one"() {
+    // Picked as the data location, such a file is someone else's: it is not
+    // to be read as no snippets, closed to others, or written over.
+    const foreign = [
+      '{"name": "my-app", "version": "1.0.0"}',          // package.json, say
+      '{"enabled": false}',                             // a key of ours, but no snippets
+      '{"snippets": {"!em": "me@example.com"}}',        // snippets, but not a list of them
+      "{}", "[]", '[{"trigger": "!em", "replacement": "x"}]', "5", '"text"', "true", "null",
+    ]
+    for (const text of foreign) {
+      const config = Keys.parseConfig(text)
+      assert.strictEqual(config.error, "foreign", text)
+      // Nothing of it is taken up, not even a setting.
+      assert.deepStrictEqual(config.snippets, [], text)
+      assert.strictEqual(config.enabled, true, text)
+    }
+    // What the plugin writes, and what the README shows, are snippets files.
+    const readme = fs.readFileSync(path.join(root, "README.md"), "utf8").match(/```json\n([\s\S]*?)```/)[1]
+    for (const text of ["", "  \n", '{"snippets": []}', readme,
+      Keys.formatConfig(Keys.parseConfig('{"snippets": [{"trigger": "!em", "replacement": "x"}]}'))])
+      assert.strictEqual(Keys.parseConfig(text).error, "", text)
+    assert.strictEqual(Keys.parseConfig(readme).snippets.length, 1)
+    // A snippets file with a name of its own in it (added by hand, or by a
+    // later version) is still one: its snippets expand as before. Saving it
+    // would drop that name, so it is counted, and the file not written.
+    const extra = Keys.parseConfig(JSON.stringify({ $schema: "x", snippets: [{ trigger: "!em", replacement: "x" }], enabled: false }))
+    assert.strictEqual(extra.error, "")
+    assert.strictEqual(extra.unknown, 1)
+    assert.strictEqual(extra.snippets.length, 1)
+    assert.strictEqual(extra.enabled, false)
+    assert.strictEqual(Keys.parseConfig(readme).unknown, 0)
   },
   "contrast is WCAG's"() {
     const black = { r: 0, g: 0, b: 0 }, white = { r: 1, g: 1, b: 1 }
@@ -533,6 +565,26 @@ const tests = {
     }
     fs2.rmSync(dir, { recursive: true })
   },
+  "leaving a file that is not a snippets file neither takes it along nor removes it"() {
+    const fs2 = require("fs"), os = require("os")
+    const dir = fs2.mkdtempSync(path.join(os.tmpdir(), "isnip-"))
+    const pointer = path.join(dir, "config", "instant-snippets.location")
+    // Someone else's file, picked as the data location by mistake.
+    const theirs = path.join(dir, "app", "package.json")
+    fs2.mkdirSync(path.dirname(theirs))
+    fs2.writeFileSync(theirs, '{"name": "my-app"}\n', { mode: 0o644 })
+    const back = path.join(dir, "config", "instant-snippets.json")
+    const c = Keys.moving(Keys.movingFrom(theirs, "foreign"), back, pointer, "")
+    execFileSync(c[0], c.slice(1), { stdio: "ignore" })
+    assert.strictEqual(fs2.readFileSync(theirs, "utf8"), '{"name": "my-app"}\n')
+    assert.strictEqual(fs2.statSync(theirs).mode & 0o777, 0o644)
+    // The new place starts with no snippets, not with their file.
+    assert.strictEqual(fs2.readFileSync(back, "utf8"), "")
+    // A snippets file of ours goes along, as before, whatever else is wrong with it.
+    for (const error of ["", "missing", "unreadable", "Unexpected token"])
+      assert.strictEqual(Keys.movingFrom(back, error), back)
+    fs2.rmSync(dir, { recursive: true })
+  },
   "a place with no snippets file is given an empty one, so that one missing later is not taken for none"() {
     const fs2 = require("fs"), os = require("os")
     const dir = fs2.mkdtempSync(path.join(os.tmpdir(), "isnip-"))
@@ -619,7 +671,7 @@ const tests = {
     assert.strictEqual(Keys.format(Keys.TIME_FORMATS, undefined), "HH:mm")
     assert.strictEqual(Keys.nextFormat(Keys.TIME_FORMATS, "HH:mm"), "H:mm")
     assert.strictEqual(Keys.nextFormat(Keys.TIME_FORMATS, "h:mm AP"), "HH:mm")
-    assert.strictEqual(Keys.parseConfig(JSON.stringify({ dateFormat: "nonsense" })).dateFormat, "yyyy-MM-dd")
+    assert.strictEqual(Keys.parseConfig(JSON.stringify({ dateFormat: "nonsense", snippets: [] })).dateFormat, "yyyy-MM-dd")
   },
   "Left and Backspace are counted in what a reader sees as characters"() {
     assert.strictEqual(Keys.clusters("abc"), 3)

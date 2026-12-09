@@ -373,14 +373,25 @@ function problem(snippets, trigger, text, at) {
 // The file's own names for these are longer: see formatConfig().
 function parseConfig(text) {
   var result = { enabled: true, shiftEnter: true, undo: true, wordStart: true, coloredIcon: true,
-    dateFormat: DATE_FORMATS[0], timeFormat: TIME_FORMATS[0], skipped: [], snippets: [], dropped: 0, error: "" }
+    dateFormat: DATE_FORMATS[0], timeFormat: TIME_FORMATS[0], skipped: [], snippets: [], dropped: 0, unknown: 0, error: "" }
   if (String(text || "").trim() === "") return result
   var config
   try { config = JSON.parse(text) } catch (e) {
     result.error = String(e.message || e)
     return result
   }
-  if (!config || typeof config !== "object") return result
+  // Only a snippets file is read as one. Anything else is a file of someone
+  // else's, picked as the data location by mistake: taken for no snippets,
+  // it would be closed to others when read and replaced on the next save.
+  if (!snippetsFile(config)) {
+    result.error = "foreign"
+    return result
+  }
+  // Names that are not ours (added by hand, or by a later version) would be
+  // lost by a save: counted, so that the file is not written, as dropped are.
+  for (var key in config) {
+    if (CONFIG_KEYS.indexOf(key) < 0) result.unknown++
+  }
   if (config.enabled === false) result.enabled = false
   if (config.lineBreaksWithShiftEnter === false) result.shiftEnter = false
   if (config.undoWithBackspace === false) result.undo = false
@@ -403,6 +414,16 @@ function parseConfig(text) {
     else result.dropped++
   }
   return result
+}
+
+// The names formatConfig() writes, now and in every earlier version.
+var CONFIG_KEYS = ["enabled", "lineBreaksWithShiftEnter", "undoWithBackspace", "expandOnlyAtWordStart",
+  "coloredIcon", "dateFormat", "timeFormat", "excludedApps", "snippets"]
+
+// Whether parsed JSON is a snippets file: an object with a list of snippets,
+// which formatConfig() always writes, every version of it.
+function snippetsFile(config) {
+  return !!config && typeof config === "object" && !Array.isArray(config) && Array.isArray(config.snippets)
 }
 
 // `config` as parseConfig() gives it; the error is not written.
@@ -778,13 +799,22 @@ function absent(location) {
   return String(location || "").trim() === "" ? "" : "missing"
 }
 
+// Which file moving() is to take along when the snippets go elsewhere: the
+// one in use, given what reading it found (Service's configError). A file
+// that is not a snippets file is someone else's and is left where it is; ""
+// has the new place start with none.
+function movingFrom(path, configError) {
+  return configError === "foreign" ? "" : path
+}
+
 // The command that takes the snippets file from `from` to `to` and notes
 // `typed` in `pointer` as where it now is ("" removes the note: the usual
 // place). A file already at `to` is the one to use, another computer's say,
 // and is left as it is, as is the one at `from` then. Otherwise the file is
 // copied, closed to others, and removed from `from` only once the note is
 // written, so that whatever fails the snippets are still where the note says.
-// With no file at either end an empty one is left at `to`: see absent().
+// With no file at either end, or no `from` (see movingFrom()), an empty one
+// is left at `to`: see absent().
 // Nothing but a file is taken for one at `to`, and `to` is never inside the
 // note, which would then be a folder.
 function moving(from, to, pointer, typed) {
@@ -794,7 +824,7 @@ function moving(from, to, pointer, typed) {
     + 'd=$(dirname -- "$2") && mkdir -p -- "$d" && [ -w "$d" ] || exit 1\n'
     + 'moved=\n'
     + 'if [ ! -e "$2" ]; then\n'
-    + '  rm -f -- "$2.new" && (set -C; if [ -f "$1" ]; then cat -- "$1"; fi > "$2.new")'
+    + '  rm -f -- "$2.new" && (set -C; if [ -n "$1" ] && [ -f "$1" ]; then cat -- "$1"; fi > "$2.new")'
     + ' && mv -f -- "$2.new" "$2" || exit 1\n'
     + '  moved=1\n'
     + 'fi\n'
@@ -805,7 +835,7 @@ function moving(from, to, pointer, typed) {
     + '  rm -f -- "$3"\n'
     + 'fi || { [ -z "$moved" ] || rm -f -- "$2"; exit 1; }\n'
     // The empty file just made may be `from` itself, under another spelling.
-    + '[ -z "$moved" ] || [ "$1" -ef "$2" ] || rm -f -- "$1"\n'
+    + '[ -z "$moved" ] || [ -z "$1" ] || [ "$1" -ef "$2" ] || rm -f -- "$1"\n'
     + 'exit 0'
   return ["sh", "-c", script, "sh", from, to, pointer, typed]
 }

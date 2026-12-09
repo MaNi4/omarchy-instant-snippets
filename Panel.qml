@@ -154,9 +154,13 @@ Panel {
   readonly property string blocked: !service ? "Starting"
     : service.configError === "unreadable" ? "The snippets file cannot be read. Fix its permissions to make changes here."
     : service.configError === "missing" ? "The snippets file was not found at the data location. Check that the folder is available (mounted, synced), or change the location in the settings."
+    : service.configError === "foreign" ? "The file at the data location is not a snippets file. It is left as it is: choose another location in the settings."
     : service.configError !== "" ? "The snippets file is not valid JSON. Fix it to make changes here."
     : service.dropped > 0 ? "The snippets file has " + service.dropped + (service.dropped === 1 ? " entry" : " entries")
       + " that cannot be used (a trigger or replacement that is too short, too long or repeated). Fix the file to make changes here."
+    : service.unknown > 0 ? "The snippets file has " + (service.unknown === 1 ? "a setting" : service.unknown + " settings")
+      + " this version does not know (from a newer version, or added by hand). Snippets still expand; update the plugin or remove "
+      + (service.unknown === 1 ? "it" : "them") + " to make changes here."
     : ""
   readonly property string trouble: !service ? "" : service.saveError !== "" ? service.saveError
     : service.locationError !== "" ? service.locationError

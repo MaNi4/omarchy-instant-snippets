@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.2 (2026-12-09)
+
+- A JSON file that is not a snippets file, picked as the data location, is
+  left alone: its permissions are not changed, it is not read as an empty
+  list, and it is never saved over. Moving away from it no longer takes it
+  along and removes it. The panel says the file is not a snippets file.
+
 ## 1.3.1 (2026-12-09)
 
 - Works with Omarchy 4.5 / 4.6+ (Qt 6.12): theme colours are read through

@@ -227,6 +227,10 @@ file itself. Leave the field empty to go back to the usual place.
 - If there is one already, as on a second computer pointed at a synced
   folder, that one is used. The file you had stays where it was, untouched
   and no longer used.
+- If the file there is not a snippets file (another app's JSON, say), it is
+  left exactly as it is: not read as snippets, not changed, and never saved
+  over. The panel says so; choose another location. Your snippets are still
+  where they were, so going back to it brings them back.
 
 On a second computer, wait for the folder to finish syncing before pointing
 the plugin at it, so that the file found there is the one that is used.
