@@ -6,6 +6,7 @@ import "Model.js" as Model
 import "Store.js" as Store
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 
 // The snippets, in two views of one panel. The list: a filter, the snippets
 // one to a line in a box that scrolls, and the switch that stops the
@@ -22,7 +23,7 @@ Panel {
   readonly property string ff: bar ? bar.fontFamily : Style.font.family
   // Every colour text is drawn in is held to a contrast of 4.5 to 1 against
   // the panel, whatever the theme: see "Colours that can be read" in Model.js.
-  readonly property color surface: Color.popups.background
+  readonly property color surface: Commons.Color.popups.background
   // A row under the pointer or the keyboard cursor is tinted, which eats into
   // the contrast of what is on it. Coloured text is measured against that
   // tint, the harder of the two backgrounds it is seen on.
@@ -38,11 +39,16 @@ Panel {
     var c = Model.dimmed(barForeground, surface)
     return Qt.rgba(c.r, c.g, c.b, 1)
   }
-  readonly property color accent: readable(Color.accent)
-  readonly property color danger: readable(Color.urgent)
+  readonly property color accent: readable(Commons.Color.accent)
+  readonly property color danger: readable(Commons.Color.urgent)
 
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  // On a left or right bar the button fills the bar's width and stacks a
+  // square slot; on a top or bottom bar it fills the height. BarIconButton
+  // sizes itself the same way, this only says so for the slot.
+  readonly property bool vertical: bar ? bar.vertical : false
+  readonly property int barSize: bar ? bar.barSize : Style.bar.sizeHorizontal
+  implicitWidth: vertical ? barSize : button.implicitWidth
+  implicitHeight: vertical ? button.implicitHeight : barSize
 
   // ---------- Service ----------
   property var service: null

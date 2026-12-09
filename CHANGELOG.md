@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 (2026-12-09)
+
+- Works with Omarchy 4.5 / 4.6+ (Qt 6.12): theme colours are read through
+  `Commons.Color`, so Qt's own `Color` type can't shadow them.
+- Fits cleanly on left and right (vertical) bars.
+
 ## 1.3.0 (2026-11-06)
 
 - Snippets are typed by Hyprland instead of wtype, so they appear almost
